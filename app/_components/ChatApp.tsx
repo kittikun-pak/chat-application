@@ -9,6 +9,7 @@ import { MessageThread, OfflineBar, type ThreadStatus } from "./MessageThread";
 import { fetchJSON, usePolling } from "./use-polling";
 import { useRealtimeInbox } from "./use-realtime";
 import { messagePreview } from "@/lib/chat-format";
+import { mergeById } from "@/lib/realtime-client";
 import type { Conversation, Message } from "@/lib/types";
 
 /** polling สำรองเมื่อ Realtime ยังไม่ต่อ / หลุด / server ไม่ได้ตั้งค่า */
@@ -23,13 +24,6 @@ type ChatAppProps = {
   /** ลิงก์เพิ่มเพื่อน LINE OA แสดงตอนยังไม่มีแชท */
   oaUrl?: string;
 };
-
-function mergeById(current: Message[], incoming: Message[]): Message[] {
-  if (incoming.length === 0) return current;
-  const byId = new Map(current.map((m) => [m.id, m]));
-  for (const m of incoming) byId.set(m.id, m);
-  return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
-}
 
 export function ChatApp({ oaUrl }: ChatAppProps) {
   const router = useRouter();

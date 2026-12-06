@@ -3,13 +3,17 @@
 import { RealtimeClient } from "@supabase/realtime-js";
 import { useEffect, useRef, useState } from "react";
 import { fetchJSON } from "./use-polling";
+import {
+  createCoalescer,
+  inboxEventKey,
+  parseInboxEvent,
+  realtimeEndpoint,
+  tokenNeedsRefresh,
+  type InboxEvent,
+} from "@/lib/realtime-client";
 import type { RealtimeAccess } from "@/lib/types";
 
-/** สัญญาณจาก trigger ใน DB (ดู migration RealtimeBroadcast) บอกแค่ว่าห้องไหนเปลี่ยน */
-export type InboxEvent = { type: "message" | "conversation"; userId: string };
-
-/** ขอ token ใหม่เมื่อเหลืออายุน้อยกว่านี้ (accessToken ถูกเรียกทุก heartbeat ~25 วิ) */
-const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
+export type { InboxEvent };
 /** รอก่อนลองขอ token ใหม่เมื่อขอไม่สำเร็จ */
 const RETRY_MS = 15_000;
 
@@ -35,34 +39,14 @@ export function useRealtimeInbox(onEvent: (event: InboxEvent) => Promise<void> |
     let client: RealtimeClient | undefined;
     let access: Enabled | undefined;
 
-    const running = new Map<string, { dirty: boolean }>();
-    function dispatch(event: InboxEvent) {
-      const key = event.type === "conversation" ? "conversation" : `message:${event.userId}`;
-      const state = running.get(key);
-      if (state) {
-        state.dirty = true;
-        return;
-      }
-      const run = async (): Promise<void> => {
-        const current = { dirty: false };
-        running.set(key, current);
-        try {
-          await onEventRef.current(event);
-        } catch {
-          // ผู้เรียกจัดการ error ของตัวเอง
-        }
-        running.delete(key);
-        if (current.dirty && !disposed) await run();
-      };
-      void run();
-    }
+    const events = createCoalescer(inboxEventKey, (event: InboxEvent) => onEventRef.current(event));
 
     async function fetchAccess(): Promise<RealtimeAccess> {
       return fetchJSON<RealtimeAccess>("/api/realtime/token");
     }
 
     async function accessToken(): Promise<string | null> {
-      if (access && access.expiresAt - Date.now() < TOKEN_REFRESH_MARGIN_MS) {
+      if (access && tokenNeedsRefresh(access.expiresAt, Date.now())) {
         try {
           const next = await fetchAccess();
           if (next.enabled) access = next;
@@ -85,14 +69,13 @@ export function useRealtimeInbox(onEvent: (event: InboxEvent) => Promise<void> |
       if (disposed || !first.enabled) return;
       access = first;
 
-      const endpoint = new URL("/realtime/v1", first.url);
-      endpoint.protocol = endpoint.protocol.replace("http", "ws");
-      client = new RealtimeClient(endpoint.toString(), { params: { apikey: first.apiKey }, accessToken });
+      client = new RealtimeClient(realtimeEndpoint(first.url), { params: { apikey: first.apiKey }, accessToken });
 
       const onBroadcast =
         (type: InboxEvent["type"]) =>
-        ({ payload }: { payload: { userId?: unknown } }) => {
-          if (typeof payload?.userId === "string") dispatch({ type, userId: payload.userId });
+        ({ payload }: { payload: unknown }) => {
+          const event = parseInboxEvent(type, payload);
+          if (event) events.dispatch(event);
         };
 
       client
@@ -108,6 +91,7 @@ export function useRealtimeInbox(onEvent: (event: InboxEvent) => Promise<void> |
     void start();
     return () => {
       disposed = true;
+      events.dispose();
       window.clearTimeout(retryTimer);
       setLive(false);
       if (client) {

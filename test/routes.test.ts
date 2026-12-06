@@ -11,6 +11,9 @@ const chat = {
   receiveMessage: vi.fn(),
   updateProfile: vi.fn(),
   pruneWebhookEvents: vi.fn(),
+  listConversations: vi.fn(),
+  listMessages: vi.fn(),
+  markRead: vi.fn(),
 };
 
 vi.mock("@/lib/services/chat-service", () => ({ getChatService: async () => chat }));
@@ -18,10 +21,16 @@ vi.mock("@/lib/services/chat-service", () => ({ getChatService: async () => chat
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: (task: () => unknown) => void task(),
+  // connection() ต้องมี request context ของ Next.js เช่นกัน
+  connection: async () => {},
 }));
 
 const { POST: webhookPOST } = await import("@/app/api/line/webhook/route");
 const { POST: messagesPOST } = await import("@/app/api/messages/route");
+const { GET: conversationsGET } = await import("@/app/api/conversations/route");
+const { GET: threadGET } = await import("@/app/api/conversations/[userId]/messages/route");
+const { POST: readPOST } = await import("@/app/api/conversations/[userId]/read/route");
+const { GET: realtimeTokenGET } = await import("@/app/api/realtime/token/route");
 
 beforeAll(() => {
   process.env.LINE_CHANNEL_SECRET = "route-secret";
@@ -30,11 +39,27 @@ beforeAll(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
 function post(url: string, body: string, headers: Record<string, string> = {}) {
   return new NextRequest(`http://localhost${url}`, { method: "POST", body, headers });
+}
+
+function get(url: string) {
+  return new NextRequest(`http://localhost${url}`);
+}
+
+/** context ของ dynamic route แบบเดียวกับที่ Next.js ส่งให้ (params เป็น promise) */
+function params(userId: string) {
+  return { params: Promise.resolve({ userId }) };
+}
+
+/** ปิด console.error ที่ route log ตอนจำลอง error จะได้ไม่รก output */
+function silenceErrors() {
+  vi.spyOn(console, "error").mockImplementation(() => {});
 }
 
 describe("POST /api/line/webhook", () => {
@@ -132,5 +157,110 @@ describe("POST /api/messages", () => {
     const res = await messagesPOST(post("/api/messages", JSON.stringify({ id, userId: USER_ID, text: "hi" })));
     expect(res.status).toBe(200);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/conversations", () => {
+  it("returns the conversation list without caching", async () => {
+    const list = [{ userId: USER_ID, displayName: "Somchai", lastMessage: "hi", lastDirection: "in", lastMessageAt: 1, unread: 2 }];
+    chat.listConversations.mockResolvedValue(list);
+
+    const res = await conversationsGET();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual(list);
+  });
+
+  it("returns 500 when the database fails", async () => {
+    silenceErrors();
+    chat.listConversations.mockRejectedValue(new Error("db down"));
+    const res = await conversationsGET();
+    expect(res.status).toBe(500);
+  });
+});
+
+describe("GET /api/conversations/{userId}/messages", () => {
+  it("returns 400 for a malformed userId", async () => {
+    const res = await threadGET(get("/api/conversations/nope/messages"), params("nope"));
+    expect(res.status).toBe(400);
+    expect(chat.listMessages).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 for a malformed after", async () => {
+    const res = await threadGET(get(`/api/conversations/${USER_ID}/messages?after=-5`), params(USER_ID));
+    expect(res.status).toBe(400);
+    expect(chat.listMessages).not.toHaveBeenCalled();
+  });
+
+  it("returns the whole history when after is missing", async () => {
+    chat.listMessages.mockResolvedValue([]);
+    const res = await threadGET(get(`/api/conversations/${USER_ID}/messages`), params(USER_ID));
+    expect(res.status).toBe(200);
+    expect(chat.listMessages).toHaveBeenCalledWith(USER_ID, undefined);
+  });
+
+  it("passes after through and returns only newer messages without caching", async () => {
+    const messages = [{ id: "m1", userId: USER_ID, direction: "in", kind: "text", text: "hi", createdAt: 2000 }];
+    chat.listMessages.mockResolvedValue(messages);
+
+    const res = await threadGET(get(`/api/conversations/${USER_ID}/messages?after=1500`), params(USER_ID));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(chat.listMessages).toHaveBeenCalledWith(USER_ID, 1500);
+    expect(await res.json()).toEqual(messages);
+  });
+
+  it("returns 500 when the database fails", async () => {
+    silenceErrors();
+    chat.listMessages.mockRejectedValue(new Error("db down"));
+    const res = await threadGET(get(`/api/conversations/${USER_ID}/messages`), params(USER_ID));
+    expect(res.status).toBe(500);
+  });
+});
+
+describe("POST /api/conversations/{userId}/read", () => {
+  it("returns 400 for a malformed userId", async () => {
+    const res = await readPOST(post("/api/conversations/nope/read", ""), params("nope"));
+    expect(res.status).toBe(400);
+    expect(chat.markRead).not.toHaveBeenCalled();
+  });
+
+  it("marks the conversation read and returns 204", async () => {
+    chat.markRead.mockResolvedValue(undefined);
+    const res = await readPOST(post(`/api/conversations/${USER_ID}/read`, ""), params(USER_ID));
+    expect(res.status).toBe(204);
+    expect(chat.markRead).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it("returns 500 when the database fails", async () => {
+    silenceErrors();
+    chat.markRead.mockRejectedValue(new Error("db down"));
+    const res = await readPOST(post(`/api/conversations/${USER_ID}/read`, ""), params(USER_ID));
+    expect(res.status).toBe(500);
+  });
+});
+
+describe("GET /api/realtime/token", () => {
+  it("reports Realtime as disabled when Supabase env is missing", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "");
+    vi.stubEnv("SUPABASE_JWT_SECRET", "");
+
+    const res = await realtimeTokenGET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ enabled: false });
+  });
+
+  it("issues a token without caching when Supabase env is set", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://abc.supabase.co");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "pk");
+    vi.stubEnv("SUPABASE_JWT_SECRET", "secret");
+
+    const res = await realtimeTokenGET();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = (await res.json()) as { enabled: boolean; url: string; apiKey: string; token: string };
+    expect(body).toMatchObject({ enabled: true, url: "https://abc.supabase.co", apiKey: "pk" });
+    expect(body.token.split(".")).toHaveLength(3);
   });
 });
