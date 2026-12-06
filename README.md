@@ -5,7 +5,7 @@
 - สเปกระบบ (architecture, API, data model): [docs/spec-design.md](docs/spec-design.md)
 - ระบบ UI: [docs/design.md](docs/design.md) (ตัวอย่าง component ที่ `/design`)
 
-Stack: Next.js 16 (App Router) + TypeScript, `@line/bot-sdk`, TypeORM + PostgreSQL (Supabase), Tailwind CSS v4, deploy บน Vercel
+Stack: Next.js 16 (App Router) + TypeScript, `@line/bot-sdk`, TypeORM + PostgreSQL (Supabase), Supabase Realtime, Tailwind CSS v4, deploy บน Vercel
 
 ## เริ่มใช้งานในเครื่อง
 
@@ -38,7 +38,8 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:54329/postgres npm te
 
 1. **LINE:** สร้าง OA และเปิด Messaging API channel ใน LINE Official Account Manager ให้ปิด Auto-reply และเปิด Webhooks
 2. **Supabase:** สร้าง project (region Singapore) แล้วปิด **Data API** (Project Settings → Data API) จากนั้นรัน `npm run db:migrate` จากเครื่อง
-3. **Vercel:** Import repo นี้ ใส่ env `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `DATABASE_URL` (transaction pooler, port 6543) และ `LINE_OA_URL` (ไม่บังคับ) ตั้ง Function region เป็น `sin1` แล้ว Deploy
+3. **Vercel:** Import repo นี้ ใส่ env `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `DATABASE_URL` (transaction pooler, port 6543), `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_SECRET` (Realtime) และ `LINE_OA_URL` (ไม่บังคับ) ตั้ง Function region เป็น `sin1` แล้ว Deploy
+   - ถ้าไม่ใส่ env ของ Realtime ทั้งสามตัว webchat จะ polling ทุก 2 วินาทีแทน
 4. ตั้ง Webhook URL เป็น `https://<project>.vercel.app/api/line/webhook` แล้วกด **Verify** และเปิด **Use webhook**
 
 ## API
@@ -50,3 +51,4 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:54329/postgres npm te
 | `GET /api/conversations/{userId}/messages?after={ms}` | ประวัติแชท หรือเฉพาะข้อความใหม่ |
 | `POST /api/conversations/{userId}/read` | รีเซ็ตจำนวนที่ยังไม่อ่าน |
 | `POST /api/messages` | `{ id?, userId, text }` ส่งข้อความหา user ผ่าน Push API |
+| `GET /api/realtime/token` | ข้อมูลต่อ Supabase Realtime (URL, publishable key, JWT อายุ 1 ชม.) หรือ `{ enabled: false }` |

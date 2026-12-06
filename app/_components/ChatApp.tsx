@@ -7,9 +7,11 @@ import { LineOaMenu } from "./LineOaMenu";
 import { LineOaQr } from "./LineOaQr";
 import { MessageThread, OfflineBar, type ThreadStatus } from "./MessageThread";
 import { fetchJSON, usePolling } from "./use-polling";
+import { useRealtimeInbox } from "./use-realtime";
 import { messagePreview } from "@/lib/chat-format";
 import type { Conversation, Message } from "@/lib/types";
 
+/** polling สำรองเมื่อ Realtime ยังไม่ต่อ / หลุด / server ไม่ได้ตั้งค่า */
 const POLL_MS = 2000;
 /**
  * ดึงย้อนหลังเหลื่อมไว้เล็กน้อยแล้วตัดตัวซ้ำด้วย id กันพลาดข้อความที่ transaction commit
@@ -88,7 +90,6 @@ export function ChatApp({ oaUrl }: ChatAppProps) {
     }
   }, []);
 
-  usePolling(loadConversations, POLL_MS, "conversations");
 
   // ---- ห้องแชทที่เลือก ----
   const loadThread = useCallback(
@@ -112,12 +113,23 @@ export function ChatApp({ oaUrl }: ChatAppProps) {
     [applyServerMessages, threadStatus],
   );
 
+  // ---- Realtime ----
+  // ได้สัญญาณจาก Supabase Realtime แล้วค่อยดึงข้อมูลผ่าน API (สัญญาณไม่มีเนื้อหาข้อความ)
+  const live = useRealtimeInbox(async (event) => {
+    if (event.type === "conversation") await loadConversations();
+    else if (event.userId === selectedUserId) await loadThread(event.userId);
+  });
+
+  // ตอนต่อ Realtime ได้: ดึงครั้งเดียวต่อการ (re)subscribe เพื่อเก็บสิ่งที่พลาดระหว่างหลุด
+  // ตอนยังไม่ต่อหรือหลุด: polling สำรอง
+  const interval = live ? null : POLL_MS;
+  usePolling(loadConversations, interval, `conversations:${live}`);
   usePolling(
     async () => {
       if (selectedUserId) await loadThread(selectedUserId);
     },
-    POLL_MS,
-    selectedUserId,
+    interval,
+    `${selectedUserId}:${live}`,
   );
 
   const selected = conversations?.find((c) => c.userId === selectedUserId) ?? null;

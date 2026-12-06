@@ -1,6 +1,7 @@
 import type { DataSourceOptions } from "typeorm";
 import { entities } from "./entities";
 import { Init1765000000000 } from "./migrations/1765000000000-init";
+import { RealtimeBroadcast1766000000000 } from "./migrations/1766000000000-realtime-broadcast";
 
 /** ตัวเลือกที่ใช้ร่วมกันระหว่างแอป (data-source.ts) และ TypeORM CLI (cli-data-source.ts) */
 export function buildDataSourceOptions(url: string | undefined, extra?: { max?: number }): DataSourceOptions {
@@ -12,7 +13,7 @@ export function buildDataSourceOptions(url: string | undefined, extra?: { max?: 
     type: "postgres",
     url,
     entities,
-    migrations: [Init1765000000000],
+    migrations: [Init1765000000000, RealtimeBroadcast1766000000000],
     synchronize: false,
     logging: false,
     // Supabase บังคับ SSL ส่วน Postgres ในเครื่อง (docker) ไม่มี

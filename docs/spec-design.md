@@ -36,7 +36,8 @@ Webchat คือ **หน้าจอของแอดมิน/เจ้า�
                                                                      ┌───────────▼──────────────┐
                                                                      │ PostgreSQL (Supabase)    │
                                                                      └───────────▲──────────────┘
-                                                                                 │ polling ทุก ~2 วิ
+                                                                                 │ Realtime Broadcast ("inbox")
+                                                                                 │ + ดึงข้อมูลผ่าน /api/*
                                                                      ┌───────────┴──────────────┐
                                                                      │ Webchat UI (Browser)     │
                                                                      └──────────────────────────┘
@@ -51,7 +52,7 @@ Webchat คือ **หน้าจอของแอดมิน/เจ้า�
    - ถ้ายังไม่มีข้อมูล user นี้ ให้เรียก `GET https://api.line.me/v2/bot/profile/{userId}` เพื่อเอา `displayName` และ `pictureUrl` แล้วเก็บไว้
    - บันทึกข้อความ (`direction: "in"`) และอัปเดต `lastMessage`, `lastMessageAt`, `unread += 1` ของ conversation
 5. ตอบ `200` ให้เร็ว (LINE ต้องการ response ภายในไม่กี่วินาที) งานที่ไม่จำเป็นต้องเสร็จก่อนตอบ เช่นการรีเฟรชโปรไฟล์ ใช้ `after()` จาก `next/server`
-6. Webchat ที่ polling อยู่จะเห็นข้อความใหม่ในรอบถัดไป
+6. Trigger ใน DB ส่งสัญญาณ `{ userId }` ผ่าน Supabase Realtime (private channel `inbox`) หลัง commit แล้ว Webchat ดึงข้อความใหม่ผ่าน `GET /api/conversations/{userId}/messages?after=` ทันที
 
 ### Flow 2 — Webchat → LINE User (ส่ง/ตอบกลับ)
 
@@ -70,9 +71,9 @@ Webchat คือ **หน้าจอของแอดมิน/เจ้า�
 | Framework | Next.js 16 App Router, Route Handlers | ตามโจทย์ โดย API และ UI อยู่ใน repo เดียว deploy บน Vercel ได้ทันที |
 | LINE SDK | `@line/bot-sdk` | มี type ของ webhook event, `validateSignature` และ client สำหรับ push/profile |
 | Storage | PostgreSQL ของ Supabase | Vercel เป็น serverless จึงเก็บข้อมูลใน memory ไม่ได้ ข้อมูลแชทเป็น relational (user 1 คนมีหลายข้อความ) จึงเหมาะกับ SQL, query ตามเวลาและเรียงลำดับได้ตรง ๆ, Supabase มี free tier, มี Table Editor/SQL Editor บนเว็บ และต่อจาก DBeaver ได้ |
-| ORM / Data access | **TypeORM** (driver `pg`) + **Repository pattern** ต่อผ่าน Supavisor **transaction pooler** (port `6543`) | Route Handler เรียกข้อมูลผ่าน repository เท่านั้น ไม่เขียน SQL หรือเรียก TypeORM ตรง ๆ ทำให้ logic ฐานข้อมูลอยู่ที่เดียว ทดสอบ/mock ง่าย; TypeORM parameterize query ให้ กัน SQL injection; มี migration สำหรับจัดการ schema; ใช้ pooler เพื่อไม่ให้ connection เต็มเมื่อ Vercel Functions เปิดหลาย instance (`pg` ใช้ unnamed prepared statement จึงทำงานกับ transaction mode ได้); **ไม่ใช้ `supabase-js` และไม่ใช้ anon key** เพราะทุกการเข้าถึงข้อมูลต้องผ่าน Next.js backend เท่านั้น (ดูหัวข้อ Security) |
+| ORM / Data access | **TypeORM** (driver `pg`) + **Repository pattern** ต่อผ่าน Supavisor **transaction pooler** (port `6543`) | Route Handler เรียกข้อมูลผ่าน repository เท่านั้น ไม่เขียน SQL หรือเรียก TypeORM ตรง ๆ ทำให้ logic ฐานข้อมูลอยู่ที่เดียว ทดสอบ/mock ง่าย; TypeORM parameterize query ให้ กัน SQL injection; มี migration สำหรับจัดการ schema; ใช้ pooler เพื่อไม่ให้ connection เต็มเมื่อ Vercel Functions เปิดหลาย instance (`pg` ใช้ unnamed prepared statement จึงทำงานกับ transaction mode ได้); **ไม่ใช้ `supabase-js` อ่าน/เขียนข้อมูล** เพราะทุกการเข้าถึงข้อมูลต้องผ่าน Next.js backend เท่านั้น ส่วน publishable key ใช้กับ Realtime อย่างเดียว (ดูหัวข้อ Security) |
 | Entity definition | `EntitySchema` (ไม่ใช้ decorator `@Entity`) | ไม่ต้องพึ่ง `experimentalDecorators` / `emitDecoratorMetadata` / `reflect-metadata` ซึ่ง compiler ของ Next.js (SWC/Turbopack) รองรับไม่เต็มที่ และไฟล์เดียวกันใช้ได้ทั้งใน Next.js และ TypeORM CLI |
-| Realtime | Client polling ทุก 2 วินาที | Vercel Functions ไม่รองรับ WebSocket ค้างไว้ และ polling เพียงพอกับขอบเขตของแบบทดสอบ ถ้าต้องการ realtime จริงค่อยเปลี่ยนเป็น Pusher/Ably ภายหลัง |
+| Realtime | **Supabase Realtime Broadcast** (`@supabase/realtime-js`) private channel `inbox` ส่งแค่สัญญาณ `{ userId }` จาก DB trigger แล้ว client ดึงข้อมูลผ่าน API; polling ทุก 2 วินาทีเป็นทางสำรองตอนยังไม่ต่อ/หลุด | Vercel Functions ถือ WebSocket ค้างไว้ไม่ได้ จึงให้ Supabase ถือ connection แทน ไม่ต้องเพิ่มบริการใหม่และยัง deploy บน Vercel ได้; ยิงจาก trigger (`realtime.send`) จึงไม่ต้องแก้ route และส่งหลัง commit เสมอ; ไม่ส่งเนื้อหาข้อความทาง Realtime เพื่อให้ข้อมูลแชทผ่าน backend อย่างเดียว |
 | Styling | Tailwind CSS v4 | ตั้งไว้แล้วในโปรเจกต์ |
 
 ## 4. Data Model (PostgreSQL)
@@ -254,7 +255,7 @@ export const ConversationSchema = new EntitySchema<ConversationEntity>({
 
 **Components** (`app/_components/`)
 
-- `ChatApp` (client): เก็บ `selectedUserId` และ polling data
+- `ChatApp` (client): เก็บ `selectedUserId` ฟังสัญญาณ Realtime (`use-realtime.ts`) แล้วดึงข้อมูลใหม่ และ polling สำรองเมื่อ Realtime ยังไม่ต่อ
 - `ConversationList`: รายชื่อ user พร้อมรูป ชื่อ ข้อความล่าสุด เวลา และ badge จำนวนข้อความที่ยังไม่อ่าน
 - `MessageThread`: bubble ข้อความ ขาเข้าชิดซ้าย ขาออกชิดขวา เลื่อนลงล่างสุดอัตโนมัติเมื่อมีข้อความใหม่
 - `MessageComposer`: textarea ที่กด Enter เพื่อส่งและ Shift+Enter เพื่อขึ้นบรรทัดใหม่ ปุ่มส่งถูกปิดเมื่อข้อความว่าง
@@ -293,8 +294,11 @@ lib/
 ## 8. Security
 
 - **เข้าถึงฐานข้อมูลผ่าน Next.js backend เท่านั้น:** browser ห้ามคุยกับ Supabase โดยตรง ทุกการอ่าน/เขียนข้อมูลต้องผ่าน Route Handler ใน `app/api/` → service/repository → TypeORM ซึ่งต่อ Postgres ด้วย `DATABASE_URL` ฝั่ง server
-  - **ห้ามใช้ Supabase anon key / publishable key** (และ service role key) ทั้งฝั่ง client และ server, ห้ามมี env `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-  - ห้ามติดตั้ง `@supabase/supabase-js` และ `@supabase/ssr`
+  - ห้ามใช้ service role key, ห้ามมี env `NEXT_PUBLIC_SUPABASE_*` และห้ามติดตั้ง `@supabase/supabase-js` / `@supabase/ssr`
+  - **ข้อยกเว้นสำหรับ Realtime:** browser ต่อ Supabase Realtime ได้อย่างเดียว ด้วย `@supabase/realtime-js` + publishable key + JWT อายุ 1 ชม. (role `authenticated`) ที่ `GET /api/realtime/token` เซ็นด้วย `SUPABASE_JWT_SECRET` ฝั่ง server
+    - subscribe ได้เฉพาะ private channel `inbox` ตาม RLS policy `webchat_inbox_receive` บน `realtime.messages`
+    - payload มีแค่ `{ userId }` ไม่มีเนื้อหาข้อความ และ token นี้อ่านตารางแชทไม่ได้ (ปิด Data API + RLS ไม่มี policy)
+    - token route ไม่มีการยืนยันตัวตน เท่ากับระดับเดียวกับหน้า webchat ถ้าเพิ่มระบบ login ภายหลังต้องตรวจสิทธิ์ที่ route นี้ด้วย
   - `lib/db/data-source.ts`, `lib/repositories/*` และ `lib/services/*` ขึ้นต้นด้วย `import "server-only"` เพื่อให้ build ล้มทันทีถ้ามี Client Component import เข้าไป
   - ปิด Data API ใน Supabase (Project Settings → **Data API** → ปิด หรือเอา `public` ออกจาก Exposed schemas) และเปิด RLS ทุกตารางไว้เป็นชั้นป้องกันที่สอง ต่อให้ anon key หลุดก็อ่านข้อมูลไม่ได้
 - ตรวจ `x-line-signature` ทุก webhook request โดยใช้ raw body (`await request.text()`) ก่อน parse JSON

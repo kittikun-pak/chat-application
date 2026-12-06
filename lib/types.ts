@@ -27,3 +27,18 @@ export type Conversation = LineUser & {
   lastMessageAt: number;
   unread: number;
 };
+
+/** ข้อมูลที่ client ใช้ต่อ Supabase Realtime (GET /api/realtime/token) */
+export type RealtimeAccess =
+  | { enabled: false }
+  | {
+      enabled: true;
+      /** https://<project-ref>.supabase.co */
+      url: string;
+      /** publishable (anon) key ใช้ระบุโปรเจกต์ ไม่มีสิทธิ์อ่านข้อมูล (ตารางเปิด RLS ไม่มี policy) */
+      apiKey: string;
+      /** JWT role authenticated อายุสั้น ใช้ผ่าน RLS policy ของ channel "inbox" */
+      token: string;
+      /** epoch ms */
+      expiresAt: number;
+    };
