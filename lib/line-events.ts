@@ -1,0 +1,52 @@
+import type { webhook } from "@line/bot-sdk";
+import type { Message } from "./types";
+
+/** ข้อความประเภทที่ยังไม่รองรับ แสดงเป็นข้อความแทน */
+const UNSUPPORTED_LABEL: Record<string, string> = {
+  video: "[วิดีโอ]",
+  audio: "[เสียง]",
+  file: "[ไฟล์]",
+  location: "[ตำแหน่ง]",
+};
+
+export type IncomingMessage = {
+  webhookEventId: string;
+  message: Message;
+};
+
+/**
+ * แปลง webhook event เป็นข้อความขาเข้า
+ * คืน null ถ้าไม่ใช่ message event จากแชท 1:1 (group/room อยู่นอกขอบเขต)
+ *
+ * createdAt ใช้เวลาที่ server ได้รับ (receivedAt) ไม่ใช่ event.timestamp เพื่อให้ลำดับ created_at
+ * ตรงกับลำดับที่บันทึกลงฐานข้อมูล polling แบบ `after` จึงไม่พลาดข้อความที่ LINE ส่งซ้ำมาช้า
+ */
+export function toIncomingMessage(event: webhook.Event, receivedAt: number): IncomingMessage | null {
+  if (event.type !== "message") return null;
+  if (event.source?.type !== "user" || !event.source.userId) return null;
+
+  const { message } = event as webhook.MessageEvent;
+  const base = {
+    id: message.id,
+    userId: event.source.userId,
+    direction: "in" as const,
+    createdAt: receivedAt,
+  };
+
+  let parsed: Message;
+  switch (message.type) {
+    case "text":
+      parsed = { ...base, kind: "text", text: (message as webhook.TextMessageContent).text };
+      break;
+    case "sticker":
+      parsed = { ...base, kind: "sticker", text: "" };
+      break;
+    case "image":
+      parsed = { ...base, kind: "image", text: "" };
+      break;
+    default:
+      parsed = { ...base, kind: "text", text: UNSUPPORTED_LABEL[message.type] ?? `[${message.type}]` };
+  }
+
+  return { webhookEventId: event.webhookEventId, message: parsed };
+}

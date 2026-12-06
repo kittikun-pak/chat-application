@@ -31,6 +31,8 @@
   --text-name: 0.9375rem;
   --text-name--line-height: 1.25rem;
 
+  --breakpoint-desk: 60rem; /* 960px: 2 คอลัมน์ (design.md § Layout) */
+
   --dur-micro: 120ms;
   --dur-short: 200ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);

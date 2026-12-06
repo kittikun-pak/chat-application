@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ตัวอย่างค่า env (ไม่มี secret)
+!.env.example

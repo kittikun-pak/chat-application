@@ -41,6 +41,8 @@
   --rule-hair: 1px;
   --shadow-pop: 0 4px 16px oklch(0.22 0.012 260 / 0.10); /* toast เท่านั้น */
 
+  --breakpoint-desk: 60rem; /* 960px → variant `desk:` สลับเป็น 2 คอลัมน์ */
+
   --dur-micro: 120ms;  --dur-short: 200ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
 }

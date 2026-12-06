@@ -86,15 +86,18 @@ export type LineUser = {
 };
 
 export type Message = {
-  id: string;              // LINE message id (ขาเข้า) หรือ uuid (ขาออก)
+  id: string;              // LINE message id (ขาเข้า) หรือ uuid ที่ browser สร้าง (ขาออก)
   userId: string;
   direction: "in" | "out"; // in = จาก LINE user, out = จาก webchat
+  kind: "text" | "sticker" | "image";
   text: string;
-  createdAt: number;       // epoch ms
+  createdAt: number;       // epoch ms ตามเวลาที่ server บันทึก
+  status?: "sending" | "sent" | "failed"; // ใช้ฝั่ง UI กับข้อความขาออกเท่านั้น
 };
 
 export type Conversation = LineUser & {
   lastMessage: string;
+  lastDirection: "in" | "out"; // ใช้แสดง "คุณ: " นำหน้าข้อความล่าสุด
   lastMessageAt: number;
   unread: number;
 };
@@ -110,6 +113,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   display_name    TEXT NOT NULL,
   picture_url     TEXT,
   last_message    TEXT NOT NULL DEFAULT '',
+  last_direction  TEXT NOT NULL DEFAULT 'in' CHECK (last_direction IN ('in', 'out')),
   last_message_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   unread          INTEGER NOT NULL DEFAULT 0
 );
@@ -120,6 +124,7 @@ CREATE TABLE IF NOT EXISTS messages (
   id          TEXT PRIMARY KEY,                    -- LINE message id (ขาเข้า) หรือ uuid (ขาออก)
   user_id     TEXT NOT NULL REFERENCES conversations(user_id) ON DELETE CASCADE,
   direction   TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+  kind        TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'sticker', 'image')),
   text        TEXT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -220,7 +225,13 @@ export const ConversationSchema = new EntitySchema<ConversationEntity>({
 | `GET /api/conversations` | Webchat | – | `Conversation[]` เรียงตาม `lastMessageAt` ล่าสุดก่อน |
 | `GET /api/conversations/[userId]/messages?after={ts}` | Webchat | `after` (optional) ส่งมาเพื่อดึงเฉพาะข้อความใหม่ | `Message[]` |
 | `POST /api/conversations/[userId]/read` | Webchat | – | `204` (รีเซ็ต `unread = 0`) |
-| `POST /api/messages` | Webchat | `{ userId: string, text: string }` (text 1–5000 ตัวอักษร) | `201 Message` / `400` / `502` เมื่อ LINE API ล้มเหลว |
+| `POST /api/messages` | Webchat | `{ id?: uuid, userId: string, text: string }` (text 1–5000 ตัวอักษร) | `201 Message` / `200 Message` เมื่อ `id` นี้บันทึกไว้แล้ว (กดส่งซ้ำ) / `400` / `404` เมื่อ user ยังไม่เคยทักมา / `502` เมื่อ LINE API ล้มเหลว |
+
+**หมายเหตุการ implement**
+
+- `id` ของข้อความขาออกสร้างโดย browser ตอนแสดงแบบ optimistic แล้วส่งเป็น `X-Line-Retry-Key` ให้ LINE ด้วย ปุ่ม "ลองอีกครั้ง" จึงไม่ทำให้ผู้ใช้ได้รับข้อความซ้ำ (LINE ตอบ `409` เมื่อ key เคยสำเร็จแล้ว ซึ่งถือว่าสำเร็จ)
+- `created_at` ของข้อความขาเข้าใช้เวลาที่ server ได้รับ webhook ไม่ใช่ `event.timestamp` เพื่อให้ลำดับตรงกับการบันทึก และ client polling ด้วย `after = createdAt ล่าสุด − 5 วินาที` แล้วตัดตัวซ้ำด้วย `id` กันพลาดข้อความที่ commit ช้า
+- การกันซ้ำด้วย `webhook_events` อยู่ใน transaction เดียวกับการบันทึกข้อความ ถ้าบันทึกล้มเหลว event id จะไม่ถูกบันทึกและ LINE ส่งซ้ำได้
 
 ## 6. UI Design
 
