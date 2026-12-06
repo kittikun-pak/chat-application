@@ -49,6 +49,17 @@ export function MessageThread({
     if (el && pinned) el.scrollTop = el.scrollHeight;
   }, [lastId, messages.length, pinned, status]);
 
+  // ห้องเตี้ยลงเมื่อ composer สูงขึ้น (พิมพ์หลายบรรทัด, เปิดแผงอีโมจิ) ถ้าอยู่ล่างสุดให้ข้อความล่าสุดยังเห็นอยู่
+  useLayoutEffect(() => {
+    const el = logRef.current;
+    if (!el || !pinned) return;
+    const observer = new ResizeObserver(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [pinned]);
+
   function handleScroll() {
     const el = logRef.current;
     if (!el) return;

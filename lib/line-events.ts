@@ -1,5 +1,5 @@
 import type { webhook } from "@line/bot-sdk";
-import type { Message, Sticker } from "./types";
+import type { LineEmoji, Message, Sticker } from "./types";
 
 /** ข้อความประเภทที่ยังไม่รองรับ แสดงเป็นข้อความแทน */
 const UNSUPPORTED_LABEL: Record<string, string> = {
@@ -35,9 +35,12 @@ export function toIncomingMessage(event: webhook.Event, receivedAt: number): Inc
 
   let parsed: Message;
   switch (message.type) {
-    case "text":
-      parsed = { ...base, kind: "text", text: (message as webhook.TextMessageContent).text };
+    case "text": {
+      const content = message as webhook.TextMessageContent;
+      const emojis = toLineEmojis(content.emojis);
+      parsed = { ...base, kind: "text", text: content.text, ...(emojis && { emojis }) };
       break;
+    }
     case "sticker": {
       const sticker = toSticker(message as webhook.StickerMessageContent);
       parsed = { ...base, kind: "sticker", text: "", ...(sticker && { sticker }) };
@@ -60,4 +63,21 @@ function toSticker(content: webhook.StickerMessageContent): Sticker | null {
   const { packageId, stickerId, stickerResourceType } = content;
   if (typeof packageId !== "string" || !packageId || typeof stickerId !== "string" || !stickerId) return null;
   return { packageId, stickerId, animated: ANIMATED_STICKER_TYPES.has(stickerResourceType) };
+}
+
+/** คืน null ถ้าไม่มี LINE emoji ที่รูปแบบถูกต้องเลย */
+function toLineEmojis(emojis: webhook.Emoji[] | undefined): LineEmoji[] | null {
+  if (!Array.isArray(emojis)) return null;
+  const valid = emojis
+    .filter(
+      (e) =>
+        Number.isInteger(e?.index) &&
+        Number.isInteger(e?.length) &&
+        typeof e.productId === "string" &&
+        e.productId !== "" &&
+        typeof e.emojiId === "string" &&
+        e.emojiId !== "",
+    )
+    .map(({ index, length, productId, emojiId }) => ({ index, length, productId, emojiId }));
+  return valid.length > 0 ? valid : null;
 }

@@ -52,6 +52,7 @@ export class MessageRepository {
         kind: message.kind,
         text: message.text,
         sticker: message.sticker ?? null,
+        emojis: message.emojis ?? null,
         createdAt: new Date(message.createdAt),
       })
       .orIgnore()

@@ -206,7 +206,14 @@ export default function DesignPage() {
             <DayDivider label="วันนี้" />
           </div>
           <div className="mt-2">
-            <MessageBubble message={{ direction: "in", kind: "text", text: "สวัสดีครับ" }} />
+            <MessageBubble
+              message={{
+                direction: "in",
+                kind: "text",
+                text: "สวัสดีครับ(love) 😀",
+                emojis: [{ index: 10, length: 6, productId: "5ac1bfd5040ab15980c9b435", emojiId: "001" }],
+              }}
+            />
           </div>
           <div className="mt-1">
             <MessageBubble
@@ -258,6 +265,11 @@ export default function DesignPage() {
           <StateColumn title={`เกิน ${MAX_MESSAGE_LENGTH.toLocaleString("th-TH")} ตัวอักษร`}>
             <ComposerFrame>
               <Composer recipientName="สมชาย ใจดี" initialValue={"ก".repeat(MAX_MESSAGE_LENGTH + 12)} />
+            </ComposerFrame>
+          </StateColumn>
+          <StateColumn title="เปิดแผงอีโมจิ (กดแล้วแทรกที่ตำแหน่ง cursor)">
+            <ComposerFrame>
+              <Composer recipientName="สมชาย ใจดี" initialValue="ได้รับของแล้วนะคะ " initialEmojiOpen />
             </ComposerFrame>
           </StateColumn>
         </div>

@@ -1,8 +1,9 @@
 import type { Message } from "@/lib/types";
+import { MessageText } from "./MessageText";
 import { StickerImage } from "./StickerImage";
 
 type MessageBubbleProps = {
-  message: Pick<Message, "direction" | "kind" | "text" | "status" | "sticker">;
+  message: Pick<Message, "direction" | "kind" | "text" | "status" | "sticker" | "emojis">;
   /** bubble แรกของกลุ่ม: มุมฝั่งผู้พูดเหลือ 4px */
   firstInGroup?: boolean;
   /** แสดงเวลาใต้ bubble สุดท้ายของกลุ่ม */
@@ -32,7 +33,7 @@ export function MessageBubble({ message, firstInGroup = true, timeLabel, onRetry
       } transition-opacity duration-(--dur-short)`}
     >
       {message.kind === "text" ? (
-        message.text
+        <MessageText text={message.text} emojis={message.emojis} />
       ) : (
         <span className="italic opacity-80">{KIND_LABEL[message.kind]}</span>
       )}

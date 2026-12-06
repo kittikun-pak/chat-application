@@ -93,6 +93,7 @@ export type Message = {
   kind: "text" | "sticker" | "image";
   text: string;
   sticker?: { packageId: string; stickerId: string; animated: boolean }; // เฉพาะ kind "sticker"
+  emojis?: { index: number; length: number; productId: string; emojiId: string }[]; // LINE emoji ใน text
   createdAt: number;       // epoch ms ตามเวลาที่ server บันทึก
   status?: "sending" | "sent" | "failed"; // ใช้ฝั่ง UI กับข้อความขาออกเท่านั้น
 };
@@ -129,6 +130,7 @@ CREATE TABLE IF NOT EXISTS messages (
   kind        TEXT NOT NULL DEFAULT 'text' CHECK (kind IN ('text', 'sticker', 'image')),
   text        TEXT NOT NULL,
   sticker     JSONB,       -- { packageId, stickerId, animated } (migration StickerColumn)
+  emojis      JSONB,       -- ตำแหน่ง LINE emoji ใน text (migration LineEmojiColumn)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS messages_user_created_idx

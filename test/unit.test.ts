@@ -3,6 +3,8 @@ import type { webhook } from "@line/bot-sdk";
 import { beforeAll, describe, expect, it } from "vitest";
 import { formatListTime, messagePreview } from "@/lib/chat-format";
 import { verifySignature } from "@/lib/line";
+import { EMOJI_GROUPS, insertText } from "@/lib/emoji";
+import { lineEmojiImageUrl, splitLineEmojis } from "@/lib/line-emoji";
 import { toIncomingMessage } from "@/lib/line-events";
 import { toConversation, toMessage } from "@/lib/repositories/mappers";
 import { stickerImageUrls } from "@/lib/sticker";
@@ -46,6 +48,25 @@ describe("toIncomingMessage", () => {
       webhookEventId: "evt-1",
       message: { id: "m1", userId: USER_ID, direction: "in", kind: "text", text: "สวัสดีครับ", createdAt: 1000 },
     });
+  });
+
+  it("keeps unicode emoji in text as is", () => {
+    const event = { ...base, type: "message", message: { id: "m1", type: "text", text: "ขอบคุณครับ 🙏😀👍🏽", quoteToken: "q" } };
+    const parsed = toIncomingMessage(event as unknown as webhook.Event, 1)?.message;
+    expect(parsed?.text).toBe("ขอบคุณครับ 🙏😀👍🏽");
+    expect(parsed).not.toHaveProperty("emojis");
+  });
+
+  it("keeps LINE emoji positions from the text message", () => {
+    const emojis = [{ index: 6, length: 6, productId: "5ac1bfd5040ab15980c9b435", emojiId: "001" }];
+    const event = { ...base, type: "message", message: { id: "m1", type: "text", text: "สวัสดี(love)", emojis, quoteToken: "q" } };
+    expect(toIncomingMessage(event as unknown as webhook.Event, 1)?.message).toMatchObject({ text: "สวัสดี(love)", emojis });
+  });
+
+  it("drops malformed LINE emoji entries", () => {
+    const emojis = [{ index: "x", length: 6, productId: "p", emojiId: "001" }, { index: 0, length: 6, productId: "", emojiId: "001" }];
+    const event = { ...base, type: "message", message: { id: "m1", type: "text", text: "(love)", emojis, quoteToken: "q" } };
+    expect(toIncomingMessage(event as unknown as webhook.Event, 1)?.message).not.toHaveProperty("emojis");
   });
 
   it("keeps the sticker ids and whether the sticker is animated", () => {
@@ -110,7 +131,7 @@ describe("mappers", () => {
       lastMessageAt: at.getTime(),
       unread: 2,
     });
-    const message = toMessage({ id: "m1", userId: USER_ID, direction: "out", kind: "text", text: "x", sticker: null, createdAt: at });
+    const message = toMessage({ id: "m1", userId: USER_ID, direction: "out", kind: "text", text: "x", sticker: null, emojis: null, createdAt: at });
     expect(message.createdAt).toBe(at.getTime());
     expect(message).not.toHaveProperty("sticker");
   });
@@ -118,7 +139,7 @@ describe("mappers", () => {
   it("passes the sticker through", () => {
     const sticker = { packageId: "446", stickerId: "1988", animated: false };
     const at = new Date(0);
-    expect(toMessage({ id: "m1", userId: USER_ID, direction: "in", kind: "sticker", text: "", sticker, createdAt: at }).sticker).toEqual(
+    expect(toMessage({ id: "m1", userId: USER_ID, direction: "in", kind: "sticker", text: "", sticker, emojis: null, createdAt: at }).sticker).toEqual(
       sticker,
     );
   });
@@ -186,5 +207,72 @@ describe("chat-format", () => {
   it("builds previews for non-text kinds", () => {
     expect(messagePreview({ kind: "text", text: "hi" })).toBe("hi");
     expect(messagePreview({ kind: "sticker", text: "" })).toBe("[สติกเกอร์]");
+  });
+});
+
+describe("insertText", () => {
+  it("inserts at the caret and moves the caret after the insert", () => {
+    expect(insertText("ขอบคุณค่ะ", 6, 6, "🙏")).toEqual({ value: "ขอบคุณ🙏ค่ะ", caret: 8 });
+  });
+
+  it("replaces the selected range, in either direction", () => {
+    expect(insertText("ok fine", 3, 7, "👍")).toEqual({ value: "ok 👍", caret: 5 });
+    expect(insertText("ok fine", 7, 3, "👍")).toEqual({ value: "ok 👍", caret: 5 });
+  });
+
+  it("clamps out-of-range positions to the text", () => {
+    expect(insertText("hi", 10, 10, "!")).toEqual({ value: "hi!", caret: 3 });
+    expect(insertText("hi", -1, 0, "!")).toEqual({ value: "!hi", caret: 1 });
+  });
+});
+
+describe("EMOJI_GROUPS", () => {
+  it("has no duplicate emoji", () => {
+    const all = EMOJI_GROUPS.flatMap((g) => g.emojis);
+    expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe("splitLineEmojis", () => {
+  const love = { productId: "5ac1bfd5040ab15980c9b435", emojiId: "001" };
+  const smile = { productId: "5ac1bfd5040ab15980c9b435", emojiId: "002" };
+
+  it("returns the text alone when there are no emojis", () => {
+    expect(splitLineEmojis("hello", undefined)).toEqual([{ type: "text", text: "hello" }]);
+  });
+
+  it("splits text around LINE emoji placeholders", () => {
+    const text = "สวัสดี(love) ครับ(smile)";
+    expect(
+      splitLineEmojis(text, [
+        { index: 6, length: 6, ...love },
+        { index: 17, length: 7, ...smile },
+      ]),
+    ).toEqual([
+      { type: "text", text: "สวัสดี" },
+      { type: "emoji", alt: "(love)", ...love },
+      { type: "text", text: " ครับ" },
+      { type: "emoji", alt: "(smile)", ...smile },
+    ]);
+  });
+
+  it("accepts indexes counted in code points when the text has surrogate pairs", () => {
+    // 😀 = 2 UTF-16 units แต่ 1 code point
+    expect(splitLineEmojis("😀(love)", [{ index: 1, length: 6, ...love }])).toEqual([
+      { type: "text", text: "😀" },
+      { type: "emoji", alt: "(love)", ...love },
+    ]);
+    expect(splitLineEmojis("😀(love)", [{ index: 2, length: 6, ...love }])).toEqual([
+      { type: "text", text: "😀" },
+      { type: "emoji", alt: "(love)", ...love },
+    ]);
+  });
+
+  it("leaves entries that do not point at a placeholder as text", () => {
+    expect(splitLineEmojis("hi (love)", [{ index: 0, length: 6, ...love }])).toEqual([{ type: "text", text: "hi (love)" }]);
+  });
+
+  it("builds the CDN url", () => {
+    expect(lineEmojiImageUrl(love)).toBe("https://stickershop.line-scdn.net/sticonshop/v1/sticon/5ac1bfd5040ab15980c9b435/android/001.png");
   });
 });

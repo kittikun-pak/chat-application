@@ -98,6 +98,13 @@ describe.skipIf(!url)("database (Postgres)", () => {
     expect(text).not.toHaveProperty("sticker");
   });
 
+  it("stores LINE emoji positions of a text message", async () => {
+    const emojis = [{ index: 6, length: 6, productId: "5ac1bfd5040ab15980c9b435", emojiId: "001" }];
+    await chat.receiveMessage(USER, "evt-e", { ...msg("em-1", "in", 1_000, "สวัสดี(love)"), emojis });
+    const [stored] = await chat.listMessages(USER.userId);
+    expect(stored).toMatchObject({ text: "สวัสดี(love)", emojis });
+  });
+
   it("prunes webhook events older than a day", async () => {
     await ds.query(`INSERT INTO webhook_events (event_id, received_at) VALUES ('old', now() - interval '2 days'), ('new', now())`);
     await chat.pruneWebhookEvents();

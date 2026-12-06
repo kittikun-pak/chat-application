@@ -22,6 +22,7 @@ export function toMessage(entity: MessageEntity): Message {
     kind: entity.kind,
     text: entity.text,
     ...(entity.sticker && { sticker: entity.sticker }),
+    ...(entity.emojis && { emojis: entity.emojis }),
     createdAt: entity.createdAt.getTime(),
   };
 }

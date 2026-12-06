@@ -14,6 +14,14 @@ export type Sticker = {
   animated: boolean;
 };
 
+/** ตำแหน่ง LINE emoji ใน text (text มีคำแทน เช่น "(love)" ตรง index/length นี้) */
+export type LineEmoji = {
+  index: number;
+  length: number;
+  productId: string;
+  emojiId: string;
+};
+
 export type MessageStatus = "sending" | "sent" | "failed";
 
 export type Message = {
@@ -25,6 +33,8 @@ export type Message = {
   text: string;
   /** มีเฉพาะ kind "sticker" ที่รู้ id (ข้อความเก่าก่อน migration StickerColumn ไม่มี) */
   sticker?: Sticker;
+  /** มีเฉพาะข้อความ text ขาเข้าที่มี LINE emoji */
+  emojis?: LineEmoji[];
   /** epoch ms */
   createdAt: number;
   /** ใช้กับข้อความขาออกเท่านั้น */
