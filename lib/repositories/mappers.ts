@@ -21,6 +21,7 @@ export function toMessage(entity: MessageEntity): Message {
     direction: entity.direction,
     kind: entity.kind,
     text: entity.text,
+    ...(entity.sticker && { sticker: entity.sticker }),
     createdAt: entity.createdAt.getTime(),
   };
 }

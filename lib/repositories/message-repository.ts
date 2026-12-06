@@ -51,6 +51,7 @@ export class MessageRepository {
         direction: message.direction,
         kind: message.kind,
         text: message.text,
+        sticker: message.sticker ?? null,
         createdAt: new Date(message.createdAt),
       })
       .orIgnore()

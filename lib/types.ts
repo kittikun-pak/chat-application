@@ -6,6 +6,14 @@ export type LineUser = {
 
 export type MessageKind = "text" | "sticker" | "image";
 
+/** สติกเกอร์ LINE (packageId + stickerId จาก webhook) */
+export type Sticker = {
+  packageId: string;
+  stickerId: string;
+  /** true = แบบเคลื่อนไหว (stickerResourceType ANIMATION / ANIMATION_SOUND) */
+  animated: boolean;
+};
+
 export type MessageStatus = "sending" | "sent" | "failed";
 
 export type Message = {
@@ -15,6 +23,8 @@ export type Message = {
   direction: "in" | "out";
   kind: MessageKind;
   text: string;
+  /** มีเฉพาะ kind "sticker" ที่รู้ id (ข้อความเก่าก่อน migration StickerColumn ไม่มี) */
+  sticker?: Sticker;
   /** epoch ms */
   createdAt: number;
   /** ใช้กับข้อความขาออกเท่านั้น */

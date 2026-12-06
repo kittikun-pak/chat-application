@@ -1,4 +1,5 @@
 import { EntitySchema } from "typeorm";
+import type { Sticker } from "@/lib/types";
 
 /**
  * Entities เขียนด้วย EntitySchema (ไม่ใช้ decorator) เพื่อให้ใช้ไฟล์เดียวกันได้ทั้งใน Next.js และ TypeORM CLI
@@ -21,6 +22,7 @@ export type MessageEntity = {
   direction: "in" | "out";
   kind: "text" | "sticker" | "image";
   text: string;
+  sticker: Sticker | null;
   createdAt: Date;
   conversation?: ConversationEntity;
 };
@@ -53,6 +55,7 @@ export const MessageSchema = new EntitySchema<MessageEntity>({
     direction: { type: "text" },
     kind: { type: "text", default: "text" },
     text: { type: "text" },
+    sticker: { type: "jsonb", nullable: true },
     createdAt: { name: "created_at", type: "timestamptz" },
   },
   relations: {

@@ -1,5 +1,5 @@
 import type { webhook } from "@line/bot-sdk";
-import type { Message } from "./types";
+import type { Message, Sticker } from "./types";
 
 /** ข้อความประเภทที่ยังไม่รองรับ แสดงเป็นข้อความแทน */
 const UNSUPPORTED_LABEL: Record<string, string> = {
@@ -38,9 +38,11 @@ export function toIncomingMessage(event: webhook.Event, receivedAt: number): Inc
     case "text":
       parsed = { ...base, kind: "text", text: (message as webhook.TextMessageContent).text };
       break;
-    case "sticker":
-      parsed = { ...base, kind: "sticker", text: "" };
+    case "sticker": {
+      const sticker = toSticker(message as webhook.StickerMessageContent);
+      parsed = { ...base, kind: "sticker", text: "", ...(sticker && { sticker }) };
       break;
+    }
     case "image":
       parsed = { ...base, kind: "image", text: "" };
       break;
@@ -49,4 +51,13 @@ export function toIncomingMessage(event: webhook.Event, receivedAt: number): Inc
   }
 
   return { webhookEventId: event.webhookEventId, message: parsed };
+}
+
+const ANIMATED_STICKER_TYPES = new Set<string>(["ANIMATION", "ANIMATION_SOUND"]);
+
+/** คืน null ถ้า payload ไม่มี packageId/stickerId (UI จะแสดง [สติกเกอร์] แทน) */
+function toSticker(content: webhook.StickerMessageContent): Sticker | null {
+  const { packageId, stickerId, stickerResourceType } = content;
+  if (typeof packageId !== "string" || !packageId || typeof stickerId !== "string" || !stickerId) return null;
+  return { packageId, stickerId, animated: ANIMATED_STICKER_TYPES.has(stickerResourceType) };
 }

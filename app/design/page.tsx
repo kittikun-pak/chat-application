@@ -215,6 +215,13 @@ export default function DesignPage() {
             />
           </div>
           <div className="mt-1">
+            <MessageBubble
+              firstInGroup={false}
+              message={{ direction: "in", kind: "sticker", text: "", sticker: { packageId: "446", stickerId: "1988", animated: false } }}
+            />
+          </div>
+          <div className="mt-1">
+            {/* สติกเกอร์ที่ไม่รู้ id (ข้อความเก่า) หรือโหลดรูปไม่ได้ */}
             <MessageBubble firstInGroup={false} message={{ direction: "in", kind: "sticker", text: "" }} timeLabel="10:41" />
           </div>
           <div className="mt-4">

@@ -5,6 +5,7 @@ import { formatListTime, messagePreview } from "@/lib/chat-format";
 import { verifySignature } from "@/lib/line";
 import { toIncomingMessage } from "@/lib/line-events";
 import { toConversation, toMessage } from "@/lib/repositories/mappers";
+import { stickerImageUrls } from "@/lib/sticker";
 import { parseAfter, parseSendMessage } from "@/lib/validation";
 
 const SECRET = "test-channel-secret";
@@ -47,9 +48,29 @@ describe("toIncomingMessage", () => {
     });
   });
 
-  it("maps stickers and images to their kind with empty text", () => {
+  it("keeps the sticker ids and whether the sticker is animated", () => {
+    const sticker = (stickerResourceType: string) => ({
+      ...base,
+      type: "message",
+      message: { id: "m2", type: "sticker", packageId: "446", stickerId: "1988", stickerResourceType, quoteToken: "q" },
+    });
+    expect(toIncomingMessage(sticker("STATIC") as unknown as webhook.Event, 1)?.message).toMatchObject({
+      kind: "sticker",
+      text: "",
+      sticker: { packageId: "446", stickerId: "1988", animated: false },
+    });
+    expect(toIncomingMessage(sticker("ANIMATION_SOUND") as unknown as webhook.Event, 1)?.message.sticker).toEqual({
+      packageId: "446",
+      stickerId: "1988",
+      animated: true,
+    });
+  });
+
+  it("maps stickers without ids and unsupported types to placeholders", () => {
     const sticker = { ...base, type: "message", message: { id: "m2", type: "sticker" } };
-    expect(toIncomingMessage(sticker as unknown as webhook.Event, 1)?.message).toMatchObject({ kind: "sticker", text: "" });
+    const parsed = toIncomingMessage(sticker as unknown as webhook.Event, 1)?.message;
+    expect(parsed).toMatchObject({ kind: "sticker", text: "" });
+    expect(parsed).not.toHaveProperty("sticker");
     const video = { ...base, type: "message", message: { id: "m3", type: "video" } };
     expect(toIncomingMessage(video as unknown as webhook.Event, 1)?.message).toMatchObject({ kind: "text", text: "[วิดีโอ]" });
   });
@@ -89,9 +110,36 @@ describe("mappers", () => {
       lastMessageAt: at.getTime(),
       unread: 2,
     });
-    expect(
-      toMessage({ id: "m1", userId: USER_ID, direction: "out", kind: "text", text: "x", createdAt: at }).createdAt,
-    ).toBe(at.getTime());
+    const message = toMessage({ id: "m1", userId: USER_ID, direction: "out", kind: "text", text: "x", sticker: null, createdAt: at });
+    expect(message.createdAt).toBe(at.getTime());
+    expect(message).not.toHaveProperty("sticker");
+  });
+
+  it("passes the sticker through", () => {
+    const sticker = { packageId: "446", stickerId: "1988", animated: false };
+    const at = new Date(0);
+    expect(toMessage({ id: "m1", userId: USER_ID, direction: "in", kind: "sticker", text: "", sticker, createdAt: at }).sticker).toEqual(
+      sticker,
+    );
+  });
+});
+
+describe("stickerImageUrls", () => {
+  it("uses the still image for static stickers", () => {
+    expect(stickerImageUrls({ stickerId: "1988", animated: false })).toEqual([
+      "https://stickershop.line-scdn.net/stickershop/v1/sticker/1988/android/sticker.png",
+    ]);
+  });
+
+  it("tries the animation first and falls back to the still image", () => {
+    expect(stickerImageUrls({ stickerId: "52002734", animated: true })).toEqual([
+      "https://stickershop.line-scdn.net/stickershop/v1/sticker/52002734/iPhone/sticker_animation@2x.png",
+      "https://stickershop.line-scdn.net/stickershop/v1/sticker/52002734/android/sticker.png",
+    ]);
+  });
+
+  it("escapes the sticker id", () => {
+    expect(stickerImageUrls({ stickerId: "../x", animated: false })[0]).toContain("/sticker/..%2Fx/");
   });
 });
 

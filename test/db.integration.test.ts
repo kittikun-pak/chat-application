@@ -89,6 +89,15 @@ describe.skipIf(!url)("database (Postgres)", () => {
     await expect(createRepositories(ds.manager).webhookEvents.markProcessed("evt-x")).resolves.toBe(true);
   });
 
+  it("stores the sticker of a sticker message", async () => {
+    const sticker = { packageId: "446", stickerId: "1988", animated: true };
+    await chat.receiveMessage(USER, "evt-s", { ...msg("st-1", "in", 1_000, ""), kind: "sticker", sticker });
+    await chat.receiveMessage(USER, "evt-t", msg("tx-1", "in", 2_000));
+    const [stored, text] = await chat.listMessages(USER.userId);
+    expect(stored).toMatchObject({ id: "st-1", kind: "sticker", sticker });
+    expect(text).not.toHaveProperty("sticker");
+  });
+
   it("prunes webhook events older than a day", async () => {
     await ds.query(`INSERT INTO webhook_events (event_id, received_at) VALUES ('old', now() - interval '2 days'), ('new', now())`);
     await chat.pruneWebhookEvents();

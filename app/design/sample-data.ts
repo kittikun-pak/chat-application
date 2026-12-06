@@ -50,7 +50,15 @@ export const sampleThreads: Record<string, Message[]> = {
       text: "สนใจเสื้อรุ่นที่โพสต์เมื่อวานครับ ไซซ์ L",
       createdAt: min(41),
     },
-    { id: "m3", userId: "U-sample-1", direction: "in", kind: "sticker", text: "", createdAt: min(41) },
+    {
+      id: "m3",
+      userId: "U-sample-1",
+      direction: "in",
+      kind: "sticker",
+      text: "",
+      sticker: { packageId: "446", stickerId: "1988", animated: false },
+      createdAt: min(41),
+    },
     {
       id: "m4",
       userId: "U-sample-1",
